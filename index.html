@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Runner: Adventurer Mode</title>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;900&display=swap"
+        rel="stylesheet">
+    <style>
+        :root {
+            --netflix-red: #E50914;
+            --synth-blue: #00F5FF;
+            --bg-dark: #050505;
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-dark);
+            font-family: 'Inter', sans-serif;
+        }
+
+        canvas {
+            display: block;
+            filter: contrast(1.1);
+        }
+
+        /* UI Overlays */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .score-container {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 10px 30px;
+            border-radius: 50px;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .score-label {
+            color: #888;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        #score {
+            color: white;
+            font-size: 2rem;
+            font-weight: 900;
+            font-family: 'Bebas Neue';
+        }
+
+        /* Game Over Screen */
+        #game-over {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            pointer-events: all;
+            text-align: center;
+        }
+
+        #game-over h1 {
+            color: var(--netflix-red);
+            font-size: 4rem;
+            font-family: 'Bebas Neue';
+            margin: 0;
+        }
+
+        #game-over p {
+            color: white;
+            font-size: 1.2rem;
+            margin: 10px 0 30px;
+            opacity: 0.8;
+        }
+
+        .btn-restart {
+            background: var(--netflix-red);
+            color: white;
+            border: none;
+            padding: 15px 50px;
+            font-size: 1.2rem;
+            font-weight: 900;
+            cursor: pointer;
+            border-radius: 4px;
+            text-transform: uppercase;
+            transition: transform 0.2s;
+            box-shadow: 0 10px 20px rgba(229, 9, 20, 0.3);
+        }
+
+        .btn-restart:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="ui-layer">
+        <div class="score-container">
+            <div class="score-label">Distance</div>
+            <div id="score">0000</div>
+        </div>
+    </div>
+
+    <div id="game-over">
+        <h1>Wasted</h1>
+        <p>Your journey ended at <span id="final-score">0</span>m</p>
+        <button class="btn-restart" onclick="restartGame()">Play Again</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const finalScoreEl = document.getElementById('final-score');
+        const gameOverScreen = document.getElementById('game-over');
+
+        let gameActive = true;
+        let score = 0;
+        let obstacles = [];
+        let gameSpeed = 7;
+        let nextSpawn = 0;
+
+        const player = {
+            x: 100, y: 0, size: 35,
+            vy: 0, gravity: 0.8, glide: 0.18,
+            jumpPower: -16, isGliding: false
+        };
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function spawnObstacle() {
+            const height = Math.random() * 60 + 40;
+            obstacles.push({
+                x: canvas.width + 100,
+                y: canvas.height - 100 - height,
+                w: 40,
+                h: height,
+                color: Math.random() > 0.5 ? '#00F5FF' : '#FF00FF' // Randomize obstacle color
+            });
+            // RANDOMIZE NEXT SPAWN: Gap between 60 to 150 frames
+            nextSpawn = Math.floor(Math.random() * 90) + 60;
+        }
+
+        function restartGame() {
+            score = 0;
+            obstacles = [];
+            gameSpeed = 7;
+            player.y = 0;
+            player.vy = 0;
+            gameActive = true;
+            gameOverScreen.style.display = 'none';
+            requestAnimationFrame(update);
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            // 1. Draw Background
+            ctx.fillStyle = '#050505';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Draw Ground Grid (Synthwave style)
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.width; i += 50) {
+                ctx.beginPath();
+                ctx.moveTo(i, canvas.height - 100);
+                ctx.lineTo(i - 200, canvas.height);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = 'rgba(229, 9, 20, 0.5)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(-10, canvas.height - 100, canvas.width + 20, 5);
+
+            // 3. Player Physics
+            player.vy += player.isGliding ? player.glide : player.gravity;
+            player.y += player.vy;
+
+            if (player.y > canvas.height - 135) {
+                player.y = canvas.height - 135;
+                player.vy = 0;
+            }
+
+            // 4. Draw Player (With Glow)
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#E50914';
+            ctx.fillStyle = '#E50914';
+            ctx.fillRect(player.x, player.y, player.size, player.size);
+            ctx.shadowBlur = 0;
+
+            // 5. Obstacle Logic
+            nextSpawn--;
+            if (nextSpawn <= 0) spawnObstacle();
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                obs.x -= gameSpeed;
+
+                // Draw Obstacle
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = obs.color;
+                ctx.fillStyle = obs.color;
+                ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+                ctx.shadowBlur = 0;
+
+                // Collision Detection
+                if (player.x < obs.x + obs.w && player.x + player.size > obs.x &&
+                    player.y < obs.y + obs.h && player.y + player.size > obs.y) {
+                    gameActive = false;
+                    finalScoreEl.innerText = Math.floor(score);
+                    gameOverScreen.style.display = 'flex';
+                }
+
+                if (obs.x < -100) obstacles.splice(i, 1);
+            }
+
+            // 6. UI & Difficulty
+            score += 0.15;
+            gameSpeed += 0.002;
+            scoreEl.innerText = Math.floor(score).toString().padStart(4, '0');
+
+            requestAnimationFrame(update);
+        }
+
+        // INPUT HANDLING
+        const startAction = (e) => {
+            if (e.type === 'touchstart') e.preventDefault();
+            if (player.y >= canvas.height - 136) player.vy = player.jumpPower;
+            player.isGliding = true;
+        };
+        const endAction = () => player.isGliding = false;
+
+        window.addEventListener('mousedown', startAction);
+        window.addEventListener('mouseup', endAction);
+        window.addEventListener('touchstart', startAction, { passive: false });
+        window.addEventListener('touchend', endAction);
+
+        update();
+    </script>
+</body>
+
+</html>
